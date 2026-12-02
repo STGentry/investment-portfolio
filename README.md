@@ -14,7 +14,7 @@ machine (the "app server") and stores data in SQLite.
 
 The visualizations page (`/visualizations.html`) renders static SVG charts with no build step:
 
-- Position quantity evolution: shares bought and sold against current quantity
+- Position quantity evolution: shares bought (darkest), sold (middle), and current quantity (lightest) per position
 - Unrealized P&L: positive and negative positions around a $0 line
 - Price movement: trailing three-month closing price sparklines per position
 - Sector mix: inner ring shows quantity share, outer ring shows value share, with a color-coded legend of sectors to the left
