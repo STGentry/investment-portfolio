@@ -9,6 +9,7 @@ machine (the "app server") and stores data in SQLite.
 - Fractional share quantities
 - Full audit trail of all buy/sell/dividend trades
 - Dashboard, trade entry form, ownership split editor, and visualizations (static HTML/CSS, no build step)
+- Current value tracking: the dashboard records dated snapshots of the portfolio value and shows a sparkline in the Current Value KPI card; the initial history is backfilled from the price table
 
 ## Visualizations
 
@@ -18,6 +19,8 @@ The visualizations page (`/visualizations.html`) renders static SVG charts with 
 - Unrealized P&L: positive and negative positions around a $0 line
 - Price movement: trailing three-month closing price sparklines per position
 - Sector mix: inner ring shows quantity share, outer ring shows value share, with a color-coded legend of sectors to the left
+
+The dashboard's Current Value KPI card shows a sparkline of the tracked current value over time. Snapshots are recorded when the dashboard loads and after price updates; the first load backfills the history from the price table.
 
 ## Agent Coding Instructions
 
@@ -98,6 +101,8 @@ Base URL: `http://localhost:8000/api/v1`
 | GET | `/analytics/summary` | Portfolio summary (all owners) |
 | GET | `/analytics/summary?owner_id=1` | Summary for one owner |
 | GET | `/analytics/summary?sector=&industry=` | Summary filtered by sector and/or industry (repeatable params match any selection) |
+| GET | `/analytics/snapshots` | Dated current value snapshots over time (`?owner_id=` for one owner; all owners by default). Backfills the initial history from the price table on first use |
+| POST | `/analytics/snapshots` | Record today's current value snapshot (`?owner_id=` for one owner; all owners by default) |
 | GET | `/prices/stats` | Six-month low/high and one-month price trend for every holding |
 | GET | `/prices/history` | Trailing three months of daily closes for every holding |
 | POST | `/prices/update` | Backfill 6 months of daily closes, refresh the latest close prices, and update dividend amount/frequency for all holdings via Yahoo Finance (yfinance) |

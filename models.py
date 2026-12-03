@@ -122,6 +122,15 @@ class HoldingSummary(BaseModel):
     unrealized_pl_percent: float
 
 
+class ValueSnapshot(BaseModel):
+    """A dated record of the portfolio's current value."""
+
+    snapshot_date: str
+    total_current_value: float
+    total_cost_basis: float
+    unrealized_pl: float
+
+
 class Summary(BaseModel):
     owner_id: int | None = None
     owner_name: str | None = None

@@ -105,6 +105,7 @@
       <div class="card">
         <div class="label">Current Value</div>
         <div class="value" id="current-value">-</div>
+        <div class="value-sparkline" id="current-value-sparkline" aria-label="Current value over time"></div>
       </div>
       <div class="card">
         <div class="label">Unrealized P&amp;L</div>
@@ -508,6 +509,7 @@ async function load() {
     renderSummary(summary);
     const holdings = await fetchJson(API + '/holdings' + holdingsQuery());
     renderHoldings(holdings);
+    await refreshValueHistory();
   } catch (error) {
     document.getElementById('holdings-body').innerHTML =
       '<tr><td colspan="12" class="empty">' + esc(error.message) + '</td></tr>';
@@ -531,6 +533,109 @@ function renderSummary(summary) {
   monthlyDividend.textContent = summary.monthly_dividend != null
     ? fmtMoney(summary.monthly_dividend)
     : fmtMoney(monthlyDividendFor(lastRows));
+}
+
+// Sparkline for the tracked current value: a compact SVG line per snapshot.
+const SPARK_W = 240;
+const SPARK_H = 48;
+const SPARK_PAD = 8;
+const SPARK_PLOT_W = SPARK_W - SPARK_PAD * 2;
+const SPARK_PLOT_H = SPARK_H - SPARK_PAD * 2;
+const MAX_SPARK_POINTS = 180;
+
+function sparkEl(name, attributes) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const key of Object.keys(attributes)) {
+    element.setAttribute(key, attributes[key]);
+  }
+  return element;
+}
+
+function renderValueSparkline(snapshots) {
+  const box = document.getElementById('current-value-sparkline');
+  box.innerHTML = '';
+  box.classList.remove('empty');
+
+  const points = snapshots.slice(-MAX_SPARK_POINTS).map((snapshot) => ({
+    value: Number(snapshot.total_current_value) || 0,
+  }));
+  if (!points.length) {
+    box.classList.add('empty');
+    box.textContent = 'No value history yet';
+    return;
+  }
+
+  const values = points.map((point) => point.value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const span = high - low || 1;
+  const step = SPARK_PLOT_W / Math.max(1, points.length - 1);
+  const xAt = (index) => SPARK_PAD + index * step;
+  const yAt = (value) => SPARK_H - SPARK_PAD - ((value - low) / span) * SPARK_PLOT_H;
+  const color = values[values.length - 1] >= values[0] ? 'var(--positive)' : 'var(--negative)';
+
+  const path = points.map((point, index) =>
+    (index === 0 ? 'M' : 'L') + xAt(index).toFixed(1) + ' ' + yAt(point.value).toFixed(1)
+  ).join(' ');
+  const coordinates = points.map((point, index) =>
+    xAt(index).toFixed(1) + ',' + yAt(point.value).toFixed(1)
+  ).join(' ');
+
+  const svg = sparkEl('svg', {
+    viewBox: '0 0 ' + SPARK_W + ' ' + SPARK_H,
+    role: 'img',
+    'aria-label': 'Current value over time',
+  });
+
+  // Area under the line.
+  svg.appendChild(sparkEl('path', {
+    d: path + ' L ' + xAt(points.length - 1).toFixed(1) + ' ' + (SPARK_H - SPARK_PAD) +
+      ' L ' + SPARK_PAD + ' ' + (SPARK_H - SPARK_PAD) + ' Z',
+    fill: color,
+    'fill-opacity': 0.12,
+  }));
+
+  // The value line.
+  svg.appendChild(sparkEl('polyline', {
+    points: coordinates,
+    fill: 'none',
+    stroke: color,
+    'stroke-width': 1.75,
+    'stroke-linejoin': 'round',
+    'stroke-linecap': 'round',
+  }));
+
+  // Latest value.
+  const last = points[points.length - 1];
+  svg.appendChild(sparkEl('circle', {
+    cx: xAt(points.length - 1).toFixed(1),
+    cy: yAt(last.value).toFixed(1),
+    r: 2.5,
+    fill: color,
+  }));
+
+  box.appendChild(svg);
+}
+
+function snapshotQuery() {
+  return selectedOwner === 'all' ? '' : '?owner_id=' + encodeURIComponent(selectedOwner);
+}
+
+// Record today's value and refresh the sparkline history.
+async function refreshValueHistory() {
+  try {
+    await postJson(API + '/analytics/snapshots' + snapshotQuery());
+  } catch (error) {
+    // Tracking is best effort; the dashboard still renders.
+  }
+  try {
+    const snapshots = await fetchJson(API + '/analytics/snapshots' + snapshotQuery());
+    renderValueSparkline(snapshots);
+  } catch (error) {
+    const box = document.getElementById('current-value-sparkline');
+    box.classList.add('empty');
+    box.textContent = 'Value history unavailable';
+  }
 }
 
 function renderHoldings(rows) {

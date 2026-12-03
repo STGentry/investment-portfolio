@@ -167,6 +167,24 @@ header.page h1 { font-size: 24px; margin: 0; }
 .card .value.negative { color: var(--negative); }
 .card .sub { font-size: 13px; color: var(--muted); margin-top: 6px; }
 
+/* Value sparkline inside the dashboard KPI cards */
+.card .value-sparkline {
+  height: 48px;
+  margin-top: 10px;
+}
+
+.card .value-sparkline svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.card .value-sparkline.empty {
+  height: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .toolbar {
   margin-bottom: 16px;
   display: flex;

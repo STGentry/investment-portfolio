@@ -386,3 +386,149 @@ def get_owner_summary(
         summary["owner_id"] = owner_id
         summary["owner_name"] = owner["name"]
         return summary
+
+
+# ---------------------------------------------------------------------------
+# Value snapshots: dated records of the portfolio's current value.
+# ---------------------------------------------------------------------------
+
+# Most recent snapshots kept for the sparkline charts.
+SNAPSHOT_LIMIT = 180
+
+
+def _snapshot_owner(owner_id: int | None) -> int:
+    """Normalize an owner id; 0 represents all owners."""
+    return owner_id or 0
+
+
+def value_snapshot(conn, owner_id: int | None = None) -> dict:
+    """Current value and cost basis for one owner, or for all owners."""
+    if owner_id is None:
+        rows = conn.execute(
+            "SELECT h.holding_id, h.symbol, h.quantity, h.cost_basis, "
+            "h.dividend_amount, h.dividend_frequency, h.sector, h.industry, h.last_updated "
+            "FROM holdings h ORDER BY h.symbol"
+        ).fetchall()
+        records = [_holding_record(conn, row) for row in rows]
+    else:
+        records = _owner_holding_rows(conn, owner_id)
+
+    total_value = sum(_to_float(record.get("current_value")) for record in records)
+    total_cost_basis = sum(_to_float(record.get("cost_basis")) for record in records)
+    return {
+        "total_current_value": _money(total_value),
+        "total_cost_basis": _money(total_cost_basis),
+        "unrealized_pl": _money(total_value - total_cost_basis),
+    }
+
+
+def backfill_value_snapshots(conn, owner_id: int | None = None) -> int:
+    """Seed dated snapshots from historical closes using current quantities.
+
+    The prices table stores closes but not the quantities held on each date, so
+    the initial history values today's quantities at every past close. Later
+    snapshots are recorded from the live summary as prices update.
+    """
+    owner = _snapshot_owner(owner_id)
+    existing = conn.execute(
+        "SELECT 1 FROM portfolio_snapshots WHERE owner_id = ? LIMIT 1", (owner,)
+    ).fetchone()
+    if existing:
+        return 0
+
+    if owner_id is None:
+        rows = conn.execute(
+            """
+            SELECT p.price_date AS snapshot_date,
+                   SUM(h.quantity * p.close_price) AS total_value
+            FROM prices p
+            JOIN holdings h ON h.symbol = p.symbol
+            GROUP BY p.price_date
+            ORDER BY p.price_date
+            """
+        ).fetchall()
+        cost_basis = _to_float(
+            conn.execute("SELECT COALESCE(SUM(cost_basis), 0) FROM holdings").fetchone()[0]
+        )
+    else:
+        rows = conn.execute(
+            """
+            SELECT p.price_date AS snapshot_date,
+                   SUM(ho.shares * p.close_price) AS total_value
+            FROM prices p
+            JOIN holdings h ON h.symbol = p.symbol
+            JOIN holding_owners ho ON ho.holding_id = h.holding_id
+            WHERE ho.owner_id = ?
+            GROUP BY p.price_date
+            ORDER BY p.price_date
+            """,
+            (owner_id,),
+        ).fetchall()
+        cost_basis = _to_float(
+            conn.execute(
+                "SELECT COALESCE(SUM(cost_basis), 0) FROM holding_owners WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()[0]
+        )
+
+    for row in rows:
+        total_value = _money(float(row["total_value"] or 0.0))
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO portfolio_snapshots
+                (owner_id, snapshot_date, total_current_value, total_cost_basis, unrealized_pl)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                owner,
+                row["snapshot_date"],
+                total_value,
+                _money(cost_basis),
+                _money(total_value - cost_basis),
+            ),
+        )
+    return len(rows)
+
+
+def record_value_snapshot(conn, owner_id: int | None = None) -> dict:
+    """Store today's current value for one owner, or for all owners."""
+    owner = _snapshot_owner(owner_id)
+    values = value_snapshot(conn, owner_id)
+    today = date.today().isoformat()
+    conn.execute(
+        """
+        INSERT INTO portfolio_snapshots
+            (owner_id, snapshot_date, total_current_value, total_cost_basis, unrealized_pl)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(owner_id, snapshot_date) DO UPDATE SET
+            total_current_value = excluded.total_current_value,
+            total_cost_basis = excluded.total_cost_basis,
+            unrealized_pl = excluded.unrealized_pl
+        """,
+        (
+            owner,
+            today,
+            values["total_current_value"],
+            values["total_cost_basis"],
+            values["unrealized_pl"],
+        ),
+    )
+    return {"owner_id": owner, "snapshot_date": today, **values}
+
+
+def get_value_snapshots(
+    conn, owner_id: int | None = None, limit: int = SNAPSHOT_LIMIT
+) -> list[dict]:
+    """Dated value snapshots for one owner (or all owners), oldest first."""
+    owner = _snapshot_owner(owner_id)
+    rows = conn.execute(
+        """
+        SELECT snapshot_date, total_current_value, total_cost_basis, unrealized_pl
+        FROM portfolio_snapshots
+        WHERE owner_id = ?
+        ORDER BY snapshot_date DESC
+        LIMIT ?
+        """,
+        (owner, limit),
+    ).fetchall()
+    return [dict(row) for row in reversed(rows)]

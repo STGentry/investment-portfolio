@@ -56,11 +56,22 @@ CREATE TABLE IF NOT EXISTS prices (
     UNIQUE (symbol, price_date)
 );
 
+CREATE TABLE IF NOT EXISTS portfolio_snapshots (
+    snapshot_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id            INTEGER NOT NULL DEFAULT 0,  -- 0 = all owners
+    snapshot_date       TEXT NOT NULL,
+    total_current_value REAL NOT NULL,
+    total_cost_basis    REAL,
+    unrealized_pl       REAL,
+    UNIQUE (owner_id, snapshot_date)
+);
+
 CREATE INDEX IF NOT EXISTS idx_holdings_symbol ON holdings(symbol);
 CREATE INDEX IF NOT EXISTS idx_holding_owners_owner ON holding_owners(owner_id);
 CREATE INDEX IF NOT EXISTS idx_trades_owner_date ON trades(owner_id, trade_date DESC);
 CREATE INDEX IF NOT EXISTS idx_trades_symbol ON trades(symbol);
 CREATE INDEX IF NOT EXISTS idx_prices_symbol_date ON prices(symbol, price_date);
+CREATE INDEX IF NOT EXISTS idx_snapshots_owner_date ON portfolio_snapshots(owner_id, snapshot_date);
 """
 
 
